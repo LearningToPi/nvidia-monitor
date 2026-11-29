@@ -32,14 +32,14 @@ def load_config(config_path: str) -> dict:
 
 
 def compute_stats(values: list[float]) -> dict:
-    """Calculate min, mean/avg, and max for a list of numeric samples."""
+    """Calculate min, median, and max for a list of numeric samples."""
     if not values:
-        return {"min": None, "avg": None, "mean": None, "max": None}
-    mean_val = round(statistics.mean(values), 2)
+        return {"min": None, "avg": None, "median": None, "max": None}
+    median_val = round(statistics.median(values), 2)
     return {
         "min": round(min(values), 2),
-        "avg": mean_val,
-        "mean": mean_val,
+        "avg": round(statistics.mean(values), 2),
+        "median": median_val,
         "max": round(max(values), 2),
     }
 
