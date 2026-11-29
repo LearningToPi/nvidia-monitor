@@ -1,3 +1,4 @@
 nvidia-ml-py
+psutil
 requests
 logging_handler

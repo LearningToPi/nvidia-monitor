@@ -4,6 +4,7 @@ import socket
 import statistics
 import sys
 import time
+import psutil
 import pynvml
 import requests
 from logging_handler import create_logger
@@ -127,13 +128,51 @@ def main() -> None:
         }
         logger.info(f"Registered GPU {i}: {name} (UUID: {uuid}, Max VRAM: {max_vram_mb} MiB)")
 
+    # System (CPU + memory) metrics
+    sys_mem = psutil.virtual_memory()
+    sys_mem_total_mb = round(sys_mem.total / (1024**2), 2)
+    system = {
+        "mem_total_mb": sys_mem_total_mb,
+        "samples": {
+            "cpu_user_pct": [],
+            "cpu_system_pct": [],
+            "cpu_idle_pct": [],
+            "cpu_iowait_pct": [],
+            "mem_used_mb": [],
+            "mem_available_mb": [],
+            "mem_percent": [],
+        },
+    }
+    logger.info(
+        f"System: {sys_mem_total_mb:.0f} MiB total RAM, "
+        f"{sys_mem.used / (1024**2):.0f} MiB used, "
+        f"{sys_mem.available / (1024**2):.0f} MiB available"
+    )
+
     window_start = time.time()
 
     try:
         while True:
             loop_start = time.monotonic()
 
-            # 1. Poll metrics every second for each GPU
+            # 1. Poll system CPU + memory metrics every second
+            cpu_times = psutil.cpu_times_percent(interval=1)
+            sys_mem_current = psutil.virtual_memory()
+
+            system["samples"]["cpu_user_pct"].append(cpu_times.user)
+            system["samples"]["cpu_system_pct"].append(cpu_times.system)
+            system["samples"]["cpu_idle_pct"].append(cpu_times.idle)
+            system["samples"]["cpu_iowait_pct"].append(cpu_times.iowait)
+            system["samples"]["mem_used_mb"].append(round(sys_mem_current.used / (1024**2), 2))
+            system["samples"]["mem_available_mb"].append(round(sys_mem_current.available / (1024**2), 2))
+            system["samples"]["mem_percent"].append(sys_mem_current.percent)
+
+            logger.debug(
+                f"System sample | CPU user: {cpu_times.user:.1f}% sys: {cpu_times.system:.1f}% idle: {cpu_times.idle:.1f}% iowait: {cpu_times.iowait:.1f}% | "
+                f"Mem: {sys_mem_current.used / (1024**2):.0f}/{sys_mem_total_mb:.0f} MiB ({sys_mem_current.percent:.1f}%)"
+            )
+
+            # 2. Poll metrics every second for each GPU
             for idx, gpu in gpus.items():
                 handle = gpu["handle"]
                 try:
@@ -155,7 +194,7 @@ def main() -> None:
                 except pynvml.NVMLError as err:
                     logger.warning(f"Failed reading GPU {idx}: {err}")
 
-            # 2. Check if reporting window has elapsed
+            # 3. Check if reporting window has elapsed
             now = time.time()
             if now - window_start >= report_interval:
                 logger.info(f"Reporting window ({report_interval}s) elapsed. Aggregating metrics...")
@@ -164,7 +203,24 @@ def main() -> None:
                 for idx, gpu in gpus.items():
                     s = gpu["samples"]
                     sample_count = len(s["temp_c"])
+
+                    # System CPU + memory aggregated stats
+                    sys_cpu = system["samples"]
                     event_body = {
+                        "system": {
+                            "cpu": {
+                                "user": compute_stats(sys_cpu["cpu_user_pct"]),
+                                "system": compute_stats(sys_cpu["cpu_system_pct"]),
+                                "idle": compute_stats(sys_cpu["cpu_idle_pct"]),
+                                "iowait": compute_stats(sys_cpu["cpu_iowait_pct"]),
+                            },
+                            "memory": {
+                                "total_mb": system["mem_total_mb"],
+                                "used": compute_stats(sys_cpu["mem_used_mb"]),
+                                "available": compute_stats(sys_cpu["mem_available_mb"]),
+                                "percent": compute_stats(sys_cpu["mem_percent"]),
+                            },
+                        },
                         "gpu_index": idx,
                         "gpu_name": gpu["name"],
                         "gpu_uuid": gpu["uuid"],
@@ -190,6 +246,9 @@ def main() -> None:
                     for key in s:
                         s[key].clear()
 
+                for key in system["samples"]:
+                    system["samples"][key].clear()
+
                 if send_enabled:
                     dispatch_to_splunk(splunk_events, config, logger)
                 else:
@@ -200,7 +259,7 @@ def main() -> None:
 
                 window_start = now
 
-            # 3. Sleep precisely enough to maintain a 1-second cadence
+            # 4. Sleep precisely enough to maintain a 1-second cadence
             elapsed = time.monotonic() - loop_start
             sleep_time = max(0.0, poll_interval - elapsed)
             time.sleep(sleep_time)

@@ -15,10 +15,20 @@ Polls NVIDIA GPU metrics every second and ships 5-minute aggregated statistics t
 
 | Metric | Unit | Aggregated Fields |
 |---|---|---|
-| GPU Temperature | Celsius | min, avg, max |
-| Power Draw | Watts | min, avg, max |
-| VRAM Used | MiB | min, avg, max |
-| GPU Utilization | % | min, avg, max |
+| **System** |
+| CPU User | % | min, avg, median, max |
+| CPU System | % | min, avg, median, max |
+| CPU Idle | % | min, avg, median, max |
+| CPU I/O Wait | % | min, avg, median, max |
+| Memory Used | MiB | min, avg, median, max |
+| Memory Available | MiB | min, avg, median, max |
+| Memory Utilization | % | min, avg, median, max |
+| Memory Total | MiB | static (single value) |
+| **GPU** |
+| GPU Temperature | Celsius | min, avg, median, max |
+| Power Draw | Watts | min, avg, median, max |
+| VRAM Used | MiB | min, avg, median, max |
+| GPU Utilization | % | min, avg, median, max |
 
 ## Prerequisites
 
@@ -122,12 +132,26 @@ Each aggregated report is sent as a Splunk HEC event with the following structur
   "sourcetype": "_json",
   "index": "main",
   "event": {
+    "system": {
+      "cpu": {
+        "user":    { "min": 5.0,  "avg": 12.3,  "median": 11.0, "max": 25.0 },
+        "system":  { "min": 2.0,  "avg": 5.7,    "median": 5.5,  "max": 15.0 },
+        "idle":    { "min": 75.0, "avg": 80.2,   "median": 81.0, "max": 90.0 },
+        "iowait":  { "min": 0.0,  "avg": 1.5,    "median": 1.0,  "max": 5.0 }
+      },
+      "memory": {
+        "total_mb":   32768.0,
+        "used":       { "min": 10240.0, "avg": 14500.5, "median": 14000.0, "max": 18000.0 },
+        "available":  { "min": 8192.0,  "avg": 12000.3, "median": 12500.0, "max": 16000.0 },
+        "percent":    { "min": 30.0,    "avg": 44.5,    "median": 43.0,    "max": 55.0 }
+      }
+    },
     "gpu_index": 0,
     "gpu_name": "NVIDIA A100-SXM4-80GB",
     "gpu_uuid": "GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
     "sample_count": 300,
     "vram_max_available_mb": 81920.0,
-    "gpu_temp_c": { "min": 35.0, "avg": 42.5, "median": 43.0, "max": 51.0 },
+    "gpu_temp_c":  { "min": 35.0, "avg": 42.5, "median": 43.0, "max": 51.0 },
     "power_draw_w": { "min": 45.0, "avg": 120.3, "median": 118.0, "max": 250.0 },
     "vram_usage_mb": { "min": 4096.0, "avg": 6144.5, "median": 6200.0, "max": 8192.0 },
     "gpu_utilization_pct": { "min": 0, "avg": 75.2, "median": 74.0, "max": 100 }
