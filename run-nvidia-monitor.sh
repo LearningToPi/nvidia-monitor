@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV_DIR="/tmp/nvidia-monitor-venv"
+VENV_DIR="${SCRIPT_DIR}/local/venv"
 REQUIREMENTS="${SCRIPT_DIR}/requirements.txt"
 MONITOR_SCRIPT="${SCRIPT_DIR}/nvidia-monitor.py"
 DEFAULT_CONFIG="${SCRIPT_DIR}/local/config.json"
