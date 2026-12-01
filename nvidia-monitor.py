@@ -223,7 +223,7 @@ def main() -> None:
 
             # 3. Check if reporting window has elapsed
             now = time.time()
-            if now - window_start >= report_interval:
+            if now - window_start >= float(report_interval):
                 logger.info(f"Reporting window ({report_interval}s) elapsed. Aggregating metrics...")
                 splunk_events = []
 
