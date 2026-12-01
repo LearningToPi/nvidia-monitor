@@ -27,6 +27,7 @@ Polls NVIDIA GPU metrics every second and ships 5-minute aggregated statistics t
 | **GPU** |
 | GPU Temperature | Celsius | min, avg, median, max |
 | Power Draw | Watts | min, avg, median, max |
+| Max Power (TDP) | Watts | single snapshot |
 | VRAM Used | MiB | min, avg, median, max |
 | GPU Utilization | % | min, avg, median, max |
 
@@ -151,6 +152,7 @@ Each aggregated report is sent as a Splunk HEC event with the following structur
     "gpu_uuid": "GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
     "sample_count": 300,
     "vram_max_available_mb": 81920.0,
+    "gpu_max_power_w": 400.0,
     "gpu_temp_c":  { "min": 35.0, "avg": 42.5, "median": 43.0, "max": 51.0 },
     "power_draw_w": { "min": 45.0, "avg": 120.3, "median": 118.0, "max": 250.0 },
     "vram_usage_mb": { "min": 4096.0, "avg": 6144.5, "median": 6200.0, "max": 8192.0 },
