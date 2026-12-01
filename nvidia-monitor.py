@@ -105,8 +105,8 @@ def main() -> None:
     )
 
     send_enabled = bool(config.get("send_to_splunk", True))
-    poll_interval = config.get("poll_interval_sec", 1)
-    report_interval = config.get("report_interval_sec", 300)
+    poll_interval = int(config.get("poll_interval_sec", 1))
+    report_interval = int(config.get("report_interval_sec", 300))
     splunk_index = config.get("splunk_index", "main")
     splunk_sourcetype = config.get("splunk_sourcetype", "_json")
 
@@ -292,7 +292,7 @@ def main() -> None:
 
             # 4. Sleep precisely enough to maintain a 1-second cadence
             elapsed = time.monotonic() - loop_start
-            sleep_time = max(0.0, poll_interval - elapsed)
+            sleep_time = max(0.0, float(poll_interval) - elapsed)
             time.sleep(sleep_time)
 
     except KeyboardInterrupt:
