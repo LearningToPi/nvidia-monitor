@@ -1,8 +1,10 @@
 import argparse
 import json
+import queue
 import socket
 import statistics
 import sys
+import threading
 import time
 import psutil
 import pynvml
@@ -45,33 +47,46 @@ def compute_stats(values: list[float]) -> dict:
     }
 
 
-def dispatch_to_splunk(events: list[dict], config: dict, logger) -> None:
-    """Send multiple JSON events to Splunk HEC in a single HTTP request."""
-    if not events:
-        logger.debug("No events queued for Splunk transmission.")
-        return
+def _splunk_worker(config: dict, logger, stop_event: threading.Event, event_queue: queue.Queue) -> None:
+    """Background thread that drains the event queue and sends events to Splunk HEC."""
+    while not stop_event.is_set():
+        try:
+            events = event_queue.get(timeout=1)
+        except queue.Empty:
+            continue
 
-    headers = {
-        "Authorization": f"Splunk {config['splunk_hec_token']}",
-        "Content-Type": "application/json",
-    }
-    payload = "\n".join(json.dumps(e) for e in events)
-    logger.debug(f"Prepared Splunk HEC payload ({len(payload)} bytes) for {len(events)} GPU(s).")
+        if not events:
+            logger.debug("No events queued for Splunk transmission.")
+            continue
 
-    try:
-        response = requests.post(
-            config["splunk_hec_url"],
-            headers=headers,
-            data=payload,
-            timeout=10,
-            verify=config.get("verify_ssl", True),
-        )
-        response.raise_for_status()
-        logger.info(
-            f"Successfully sent {len(events)} GPU metric event(s) to Splunk (HTTP {response.status_code})."
-        )
-    except requests.RequestException as err:
-        logger.error(f"Failed to send metrics to Splunk: {err}")
+        headers = {
+            "Authorization": f"Splunk {config['splunk_hec_token']}",
+            "Content-Type": "application/json",
+        }
+        success = 0
+        fail = 0
+
+        for event in events:
+            try:
+                response = requests.post(
+                    config["splunk_hec_url"],
+                    headers=headers,
+                    data=json.dumps({"event": event["event"]}),
+                    timeout=10,
+                    verify=config.get("verify_ssl", True),
+                )
+                if response.status_code == 200:
+                    success += 1
+                else:
+                    fail += 1
+                    logger.error(f"Splunk HEC returned {response.status_code}: {response.text}")
+            except requests.RequestException as err:
+                fail += 1
+                logger.error(f"Failed to send event to Splunk: {err}")
+                if hasattr(err, "response") and err.response is not None:
+                    logger.error(f"Splunk response body: {err.response.text}")
+
+        logger.info(f"Sent {success} event(s) to Splunk successfully, {fail} failed.")
 
 
 def main() -> None:
@@ -151,6 +166,18 @@ def main() -> None:
 
     window_start = time.time()
 
+    # Splunk dispatch worker thread
+    splunk_queue: queue.Queue = queue.Queue()
+    splunk_stop = threading.Event()
+    splunk_worker_thread = threading.Thread(
+        target=_splunk_worker,
+        args=(config, logger, splunk_stop, splunk_queue),
+        daemon=True,
+        name="splunk-worker",
+    )
+    splunk_worker_thread.start()
+    logger.info("Splunk dispatch worker thread started.")
+
     try:
         while True:
             loop_start = time.monotonic()
@@ -206,6 +233,8 @@ def main() -> None:
 
                     # System CPU + memory aggregated stats
                     sys_cpu = system["samples"]
+                    max_power_w = pynvml.nvmlDeviceGetEnforcedPowerLimit(gpu["handle"]) / 1000.0
+
                     event_body = {
                         "system": {
                             "cpu": {
@@ -226,6 +255,7 @@ def main() -> None:
                         "gpu_uuid": gpu["uuid"],
                         "sample_count": sample_count,
                         "vram_max_available_mb": gpu["max_vram_mb"],
+                        "gpu_max_power_w": round(max_power_w, 2),
                         "gpu_temp_c": compute_stats(s["temp_c"]),
                         "power_draw_w": compute_stats(s["power_w"]),
                         "vram_usage_mb": compute_stats(s["vram_used_mb"]),
@@ -250,7 +280,8 @@ def main() -> None:
                     system["samples"][key].clear()
 
                 if send_enabled:
-                    dispatch_to_splunk(splunk_events, config, logger)
+                    logger.info(f"Queuing {len(splunk_events)} event(s) for Splunk.")
+                    splunk_queue.put(splunk_events)
                 else:
                     logger.info(
                         f"Splunk forwarding disabled (send_to_splunk=False). "
@@ -267,6 +298,11 @@ def main() -> None:
     except KeyboardInterrupt:
         logger.info("Shutdown signal received. Stopping GPU monitor...")
     finally:
+        # Signal the splunk worker to stop and wait for it to finish
+        if send_enabled:
+            logger.info("Waiting for Splunk dispatch worker to finish...")
+            splunk_stop.set()
+            splunk_worker_thread.join(timeout=15)
         pynvml.nvmlShutdown()
         logger.info("NVML shut down cleanly.")
 
