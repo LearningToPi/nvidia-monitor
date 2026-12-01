@@ -1,0 +1,29 @@
+[Unit]
+Description=NVIDIA GPU + System Metrics Monitor
+After=network.target
+Wants=nvidia.service
+
+[Service]
+Type=simple
+User={{ username }}
+Group={{ group }}
+
+# Virtual environment and working directory
+ExecStart={{ install_dir }}/run-nvidia-monitor.sh {{ config_path }}
+
+WorkingDirectory={{ install_dir }}
+
+# Restart policy
+Restart=on-failure
+RestartSec=10
+
+# Logging — journalctl will capture stdout/stderr
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nvidia-monitor
+
+# Resource limits
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
